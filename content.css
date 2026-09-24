@@ -465,6 +465,41 @@
   background: var(--tldw-queue-toggle-hover-bg);
 }
 
+/* Per-page dismiss "×" — sits on the pill's top-right corner, only revealed
+   on hover/focus so the HUD stays quiet. */
+.tldw-summary-queue-dismiss {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--tldw-border);
+  border-radius: 50%;
+  background: var(--tldw-card-bg);
+  color: var(--tldw-text-secondary);
+  color-scheme: var(--tldw-color-scheme);
+  box-shadow: var(--tldw-shadow);
+  font-family: var(--tldw-font-family);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.tldw-summary-queue-widget:hover .tldw-summary-queue-dismiss,
+.tldw-summary-queue-widget:focus-within .tldw-summary-queue-dismiss {
+  opacity: 1;
+}
+
+.tldw-summary-queue-dismiss:hover {
+  color: var(--tldw-accent);
+}
+
 /* Waiting summaries have to be noticeable from the corner of the eye while
    the user keeps scrolling the feed. */
 .tldw-summary-queue-has-unread .tldw-summary-queue-toggle {

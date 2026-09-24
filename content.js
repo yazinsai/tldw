@@ -15,6 +15,9 @@ let pendingFooterHighlight = null;
 let summaryQueue = [];
 let timeSavedStats = null;
 let isSummaryQueueOpen = false;
+// Per-tab dismissal of the collapsed HUD pill. Deliberately not persisted:
+// the pill comes back on other tabs and after this tab reloads/closes.
+let isSummaryQueueDismissed = false;
 let contentSettingsLoaded = false;
 let contentSettingsPromise = null;
 let activeQueueItemId = '';
@@ -89,7 +92,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       : [];
     // Pop the tray open when an in-flight job finishes so "1 new" isn't
     // buried behind a collapsed pill.
-    if (didSummaryQueueItemFinish(prevQueue, summaryQueue)) {
+    // A dismissed tab stays quiet; other tabs still pop.
+    if (!isSummaryQueueDismissed && didSummaryQueueItemFinish(prevQueue, summaryQueue)) {
       isSummaryQueueOpen = true;
     }
     renderSummaryQueueWidget();
@@ -906,6 +910,15 @@ async function handleSummaryQueueClick(e) {
     return;
   }
 
+  if (action === 'dismiss') {
+    e.stopPropagation();
+    isSummaryQueueDismissed = true;
+    isSummaryQueueOpen = false;
+    closeQueueSheet({ immediate: true });
+    renderSummaryQueueWidget();
+    return;
+  }
+
   if (action === 'filter') {
     queueFilter = actionEl.dataset.filter || 'all';
     renderSummaryQueueWidget();
@@ -1160,7 +1173,9 @@ function renderSummaryQueueWidget(focusedId = '') {
   // Collapsed pill is only for things that need attention — unread, in-flight,
   // or failed. Fully-read done items stay in the panel history, not the HUD.
   const hasActionable = stats.unread > 0 || stats.pending > 0 || stats.error > 0;
-  const shouldShow = hasActionable || isSummaryQueueOpen;
+  // An explicit open (Summarize click, etc.) always wins over a dismissal.
+  if (isSummaryQueueOpen) isSummaryQueueDismissed = false;
+  const shouldShow = (hasActionable && !isSummaryQueueDismissed) || isSummaryQueueOpen;
   const scrollTop = widget.querySelector('.tldw-q-timeline')?.scrollTop || 0;
 
   widget.style.display = shouldShow ? 'block' : 'none';
@@ -1183,7 +1198,10 @@ function renderSummaryQueueWidget(focusedId = '') {
       ${stats.unread > 0 ? `<span class="tldw-summary-queue-count">${stats.unread}</span>` : ''}
       ${statusText ? `<span class="tldw-summary-queue-subtitle">${escapeHTML(statusText)}</span>` : ''}
     </button>
-    ${isSummaryQueueOpen ? renderSummaryQueuePanel(stats) : ''}
+    ${isSummaryQueueOpen
+      ? renderSummaryQueuePanel(stats)
+      : `<button class="tldw-summary-queue-dismiss" type="button" data-tldw-queue-action="dismiss"
+                 title="Hide on this page" aria-label="Hide TL;DW Queue on this page">×</button>`}
   `;
 
   if (!isSummaryQueueOpen) {
