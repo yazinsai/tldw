@@ -772,6 +772,11 @@ async function handleGetSummary({ videoId, videoUrl, videoTitle, forceRefresh, l
   };
 }
 
+// Clipscript downloads and transcribes the audio, which takes minutes for a long
+// video. Its free and starter plans allow 10 requests a minute.
+const CLIPSCRIPT_WAIT_MS = 10 * 60 * 1000;
+const CLIPSCRIPT_POLL_MS = 10 * 1000;
+
 /**
  * Call Clipscript API to get YouTube video transcription in original video language
  */
@@ -780,13 +785,34 @@ async function fetchClipscriptTranscription(videoUrl, apiKey, onProgress = () =>
     throw new Error('Clipscript API Key is missing. Please configure it in extension options.');
   }
 
+  const deadline = Date.now() + CLIPSCRIPT_WAIT_MS;
+  const headers = {
+    'Authorization': `Bearer ${apiKey}`,
+    'Content-Type': 'application/json'
+  };
+
+  // Chrome stops a service worker after 30 idle seconds. Timers don't count as
+  // activity, but extension API calls do.
+  const wait = async (ms) => {
+    for (let left = ms; left > 0; left -= CLIPSCRIPT_POLL_MS) {
+      await chrome.runtime.getPlatformInfo();
+      await new Promise(r => setTimeout(r, Math.min(left, CLIPSCRIPT_POLL_MS)));
+    }
+  };
+
+  // 429 means the plan's request or concurrency limit, so wait for a slot.
+  const request = async (path = '', init = {}) => {
+    while (true) {
+      const resp = await fetch(`https://clipscript.uk/api/v1/transcriptions${path}`, { headers, ...init });
+      if (resp.status !== 429 || Date.now() >= deadline) return resp;
+      onProgress('waitingForTranscript');
+      await wait((Number(resp.headers.get('Retry-After')) || 10) * 1000);
+    }
+  };
+
   // 1. Initial POST request
-  const createResp = await fetch('https://clipscript.uk/api/v1/transcriptions', {
+  const createResp = await request('', {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json'
-    },
     body: JSON.stringify({
       url: videoUrl,
       timestamps: false
@@ -814,20 +840,13 @@ async function fetchClipscriptTranscription(videoUrl, apiKey, onProgress = () =>
     throw new Error('Clipscript did not return a valid job ID.');
   }
 
-  // 2. Poll until complete or failed (max 30 attempts x 1.5s = 45 seconds)
-  const jobId = initialData.id;
-  const maxAttempts = 30;
-  const pollIntervalMs = 1500;
+  // 2. Poll until complete or failed
   onProgress('waitingForTranscript');
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    await new Promise(r => setTimeout(r, pollIntervalMs));
+  while (Date.now() < deadline) {
+    await wait(CLIPSCRIPT_POLL_MS);
 
-    const pollResp = await fetch(`https://clipscript.uk/api/v1/transcriptions/${jobId}`, {
-      headers: {
-        'Authorization': `Bearer ${apiKey}`
-      }
-    });
+    const pollResp = await request(`/${initialData.id}`);
 
     if (!pollResp.ok) {
       throw new Error(`Clipscript polling error (${pollResp.status}).`);
